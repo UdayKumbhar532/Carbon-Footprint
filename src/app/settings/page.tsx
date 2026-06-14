@@ -1,9 +1,17 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { getProfile, saveProfile } from '@/lib/storage';
 import { UserProfile } from '@/lib/types';
 import { Save, User, Target, MapPin, Trash2 } from 'lucide-react';
+
+// Static constant: extracted outside component to avoid recreation on every render
+const PRESET_GOALS = [
+  { label: '🎯 1.5°C Pathway (Most Ambitious)', value: 167 },
+  { label: '🇮🇳 Match India Average', value: 158 },
+  { label: '⚡ 20% Below India Average', value: 126 },
+  { label: '🌱 Custom (Aggressive Reduction)', value: 100 },
+] as const;
 
 export default function SettingsPage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -14,20 +22,21 @@ export default function SettingsPage() {
     setProfile(getProfile());
   }, []);
 
-  const handleSave = () => {
+  // useCallback ensures stable handler references across renders
+  const handleSave = useCallback(() => {
     if (!profile) return;
     saveProfile(profile);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
-  };
+  }, [profile]);
 
-  const handleClearData = () => {
+  const handleClearData = useCallback(() => {
     if (!confirm('Are you sure? This will delete ALL your logged activities and reset your profile.')) return;
     localStorage.clear();
     setProfile(getProfile());
     setCleared(true);
     setTimeout(() => setCleared(false), 3000);
-  };
+  }, []);
 
   if (!profile) return null;
 
@@ -103,14 +112,9 @@ export default function SettingsPage() {
             />
           </div>
 
-          {/* Preset goals */}
+          {/* Preset goals — use static PRESET_GOALS constant */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {[
-              { label: '🎯 1.5°C Pathway (Most Ambitious)', value: 167 },
-              { label: '🇮🇳 Match India Average', value: 158 },
-              { label: '⚡ 20% Below India Average', value: 126 },
-              { label: '🌱 Custom (Aggressive Reduction)', value: 100 },
-            ].map((preset) => (
+            {PRESET_GOALS.map((preset) => (
               <button
                 key={preset.value}
                 className={`btn btn-ghost btn-sm ${profile.monthlyGoal === preset.value ? 'btn-secondary' : ''}`}

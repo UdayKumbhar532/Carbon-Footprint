@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { REDUCTION_TIPS, CATEGORY_LABELS, CATEGORY_COLORS } from '@/lib/emissions';
 import { Category } from '@/lib/types';
 import { ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
@@ -29,6 +29,9 @@ const DIFFICULTY: Record<Category, ('Easy' | 'Medium' | 'Hard')[]> = {
   waste: ['Medium', 'Easy', 'Easy', 'Easy', 'Easy'],
 };
 
+// Static constant: category keys are derived once at module load, not on every render
+const categories = Object.keys(REDUCTION_TIPS) as Category[];
+
 export default function TipsPage() {
   const [activeCategory, setActiveCategory] = useState<Category | 'all'>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -36,9 +39,8 @@ export default function TipsPage() {
   const [aiResponse, setAiResponse] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
 
-  const categories = Object.keys(REDUCTION_TIPS) as Category[];
-
-  const handleAskAI = async () => {
+  // useCallback prevents a new function instance being created on every render
+  const handleAskAI = useCallback(async () => {
     if (!aiQuery.trim()) return;
     setAiLoading(true);
     setAiResponse('');
@@ -54,7 +56,7 @@ export default function TipsPage() {
       setAiResponse('Could not connect to AI. Please check your API key setup.');
     }
     setAiLoading(false);
-  };
+  }, [aiQuery]);
 
   return (
     <div className="animate-in">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { getEntriesForMonth, getCategoryTotals, getProfile } from '@/lib/storage';
 import { BENCHMARKS, CATEGORY_COLORS, CATEGORY_LABELS } from '@/lib/emissions';
 import { Download, Share2, ExternalLink } from 'lucide-react';
@@ -28,12 +28,23 @@ export default function SharePage() {
     setMonth(format(now, 'MMMM yyyy'));
   }, []);
 
-  const vsIndia = ((monthlyTotal - BENCHMARKS.india_monthly) / BENCHMARKS.india_monthly * 100).toFixed(0);
-  const isGood = monthlyTotal <= BENCHMARKS.india_monthly;
-  const scoreGrade = monthlyTotal <= 100 ? 'A+' : monthlyTotal <= 150 ? 'A' : monthlyTotal <= 200 ? 'B' : monthlyTotal <= 300 ? 'C' : 'D';
-  const gradeColor = scoreGrade.startsWith('A') ? '#10b981' : scoreGrade === 'B' ? '#6366f1' : scoreGrade === 'C' ? '#f59e0b' : '#ef4444';
+  // Memoize all derived card values — only recalculate when monthlyTotal changes
+  const vsIndia = useMemo(() =>
+    ((monthlyTotal - BENCHMARKS.india_monthly) / BENCHMARKS.india_monthly * 100).toFixed(0),
+  [monthlyTotal]);
 
-  const handleDownload = async () => {
+  const isGood = useMemo(() => monthlyTotal <= BENCHMARKS.india_monthly, [monthlyTotal]);
+
+  const scoreGrade = useMemo(() =>
+    monthlyTotal <= 100 ? 'A+' : monthlyTotal <= 150 ? 'A' : monthlyTotal <= 200 ? 'B' : monthlyTotal <= 300 ? 'C' : 'D',
+  [monthlyTotal]);
+
+  const gradeColor = useMemo(() =>
+    scoreGrade.startsWith('A') ? '#10b981' : scoreGrade === 'B' ? '#6366f1' : scoreGrade === 'C' ? '#f59e0b' : '#ef4444',
+  [scoreGrade]);
+
+  // Memoize canvas operation — depends only on cardRef and month
+  const handleDownload = useCallback(async () => {
     setDownloading(true);
     try {
       const html2canvas = (await import('html2canvas')).default;
@@ -52,17 +63,28 @@ export default function SharePage() {
       console.error(e);
     }
     setDownloading(false);
-  };
+  }, [month]);
 
-  const shareText = `🌍 My carbon footprint for ${month}: ${monthlyTotal} kg CO₂e\n${isGood ? `✅ ${Math.abs(Number(vsIndia))}% below India average!` : `⚡ Working on reducing my ${vsIndia}% above average footprint`}\n\nTrack yours at EcoTrack! #CarbonFootprint #ClimateAction #EcoTrack`;
+  // Memoize share text — only recalculate when inputs change
+  const shareText = useMemo(() =>
+    `🌍 My carbon footprint for ${month}: ${monthlyTotal} kg CO₂e\n${isGood ? `✅ ${Math.abs(Number(vsIndia))}% below India average!` : `⚡ Working on reducing my ${vsIndia}% above average footprint`}\n\nTrack yours at EcoTrack! #CarbonFootprint #ClimateAction #EcoTrack`,
+  [month, monthlyTotal, isGood, vsIndia]);
 
-  const handleCopy = () => {
+  const handleCopy = useCallback(() => {
     navigator.clipboard.writeText(shareText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  };
+  }, [shareText]);
 
-  const topCategory = Object.entries(categoryData).sort((a, b) => b[1] - a[1])[0];
+  // Memoize sort — only recalculate when categoryData changes
+  const topCategory = useMemo(() =>
+    Object.entries(categoryData).sort((a, b) => b[1] - a[1])[0],
+  [categoryData]);
+
+  // Memoize filtered category entries for the breakdown bar
+  const filteredCategoryEntries = useMemo(() =>
+    Object.entries(categoryData).filter(([, v]) => v > 0),
+  [categoryData]);
 
   return (
     <div className="animate-in">
@@ -162,19 +184,15 @@ export default function SharePage() {
               <div>
                 <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Breakdown</div>
                 <div style={{ display: 'flex', height: 6, borderRadius: 99, overflow: 'hidden', gap: 1 }}>
-                  {Object.entries(categoryData)
-                    .filter(([, v]) => v > 0)
-                    .map(([key, val]) => (
-                      <div key={key} style={{
-                        flex: val, background: CATEGORY_COLORS[key as keyof typeof CATEGORY_COLORS],
-                        borderRadius: 99,
-                      }} title={`${CATEGORY_LABELS[key as keyof typeof CATEGORY_LABELS]}: ${val.toFixed(1)} kg`} />
-                    ))}
+                  {filteredCategoryEntries.map(([key, val]) => (
+                    <div key={key} style={{
+                      flex: val, background: CATEGORY_COLORS[key as keyof typeof CATEGORY_COLORS],
+                      borderRadius: 99,
+                    }} title={`${CATEGORY_LABELS[key as keyof typeof CATEGORY_LABELS]}: ${val.toFixed(1)} kg`} />
+                  ))}
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
-                  {Object.entries(categoryData)
-                    .filter(([, v]) => v > 0)
-                    .map(([key, val]) => (
+                  {filteredCategoryEntries.map(([key, val]) => (
                       <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                         <div style={{ width: 6, height: 6, borderRadius: '50%', background: CATEGORY_COLORS[key as keyof typeof CATEGORY_COLORS] }} />
                         <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)' }}>

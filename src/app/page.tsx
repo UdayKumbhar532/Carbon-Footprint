@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend,
@@ -10,6 +10,13 @@ import { getWeeklyData, getEntriesForMonth, getCategoryTotals, getProfile } from
 import { BENCHMARKS, CATEGORY_COLORS, CATEGORY_LABELS } from '@/lib/emissions';
 import { format } from 'date-fns';
 import Link from 'next/link';
+
+// Static constant: extracted outside component to avoid recreation on every render
+const QUICK_WINS = [
+  { icon: '🚇', tip: 'Take the metro today instead of driving — saves ~2.5 kg CO₂', impact: 'High' as const },
+  { icon: '🌱', tip: 'Choose a vegetarian lunch today — saves ~1.5 kg CO₂', impact: 'Medium' as const },
+  { icon: '💡', tip: 'Set your AC to 24°C — saves ~0.3 kg CO₂ per day', impact: 'Low' as const },
+] as const;
 
 function ScoreRing({ value, max, color }: { value: number; max: number; color: string }) {
   const size = 140;
@@ -93,11 +100,20 @@ export default function DashboardPage() {
     loadData();
   }, [loadData]);
 
-  const goalPct = Math.round((monthlyTotal / monthlyGoal) * 100);
-  const vsIndia = ((monthlyTotal - BENCHMARKS.india_monthly) / BENCHMARKS.india_monthly * 100).toFixed(1);
-  const vsTarget = ((monthlyTotal - BENCHMARKS.target_monthly) / BENCHMARKS.target_monthly * 100).toFixed(1);
-  const isUnderGoal = monthlyTotal <= monthlyGoal;
-  const isUnderIndia = monthlyTotal < BENCHMARKS.india_monthly;
+  // Memoize derived values — only recalculate when monthlyTotal or monthlyGoal changes
+  const goalPct = useMemo(() => Math.round((monthlyTotal / monthlyGoal) * 100), [monthlyTotal, monthlyGoal]);
+  const vsIndia = useMemo(() => ((monthlyTotal - BENCHMARKS.india_monthly) / BENCHMARKS.india_monthly * 100).toFixed(1), [monthlyTotal]);
+  const vsTarget = useMemo(() => ((monthlyTotal - BENCHMARKS.target_monthly) / BENCHMARKS.target_monthly * 100).toFixed(1), [monthlyTotal]);
+  const isUnderGoal = useMemo(() => monthlyTotal <= monthlyGoal, [monthlyTotal, monthlyGoal]);
+  const isUnderIndia = useMemo(() => monthlyTotal < BENCHMARKS.india_monthly, [monthlyTotal]);
+
+  // Memoize benchmarks comparison rows — avoids new array on every render
+  const benchmarkRows = useMemo(() => [
+    { label: 'Your Monthly Footprint', value: monthlyTotal, max: BENCHMARKS.global_monthly, color: isUnderGoal ? 'var(--green)' : 'var(--amber)' },
+    { label: '🇮🇳 India Average', value: BENCHMARKS.india_monthly, max: BENCHMARKS.global_monthly, color: 'var(--blue)' },
+    { label: '🌍 Global Average', value: BENCHMARKS.global_monthly, max: BENCHMARKS.global_monthly, color: 'var(--red)' },
+    { label: '🎯 1.5°C Pathway Target', value: BENCHMARKS.target_monthly, max: BENCHMARKS.global_monthly, color: 'var(--green-light)' },
+  ], [monthlyTotal, isUnderGoal]);
 
   const now = new Date();
   const monthName = format(now, 'MMMM yyyy');
@@ -273,16 +289,11 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* Benchmarks */}
+        {/* Benchmarks — uses memoized benchmarkRows array */}
       <div className="card" style={{ marginBottom: 24 }}>
         <div className="chart-title" style={{ marginBottom: 16 }}>📍 How Do You Compare?</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {[
-            { label: 'Your Monthly Footprint', value: monthlyTotal, max: BENCHMARKS.global_monthly, color: isUnderGoal ? 'var(--green)' : 'var(--amber)' },
-            { label: '🇮🇳 India Average', value: BENCHMARKS.india_monthly, max: BENCHMARKS.global_monthly, color: 'var(--blue)' },
-            { label: '🌍 Global Average', value: BENCHMARKS.global_monthly, max: BENCHMARKS.global_monthly, color: 'var(--red)' },
-            { label: '🎯 1.5°C Pathway Target', value: BENCHMARKS.target_monthly, max: BENCHMARKS.global_monthly, color: 'var(--green-light)' },
-          ].map((item) => (
+          {benchmarkRows.map((item) => (
             <div key={item.label}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
                 <span style={{ color: 'var(--text-secondary)' }}>{item.label}</span>
@@ -302,12 +313,9 @@ export default function DashboardPage() {
           <div className="chart-title">💡 Quick Wins for Today</div>
           <Link href="/tips" className="btn btn-ghost btn-sm">See All Tips →</Link>
         </div>
+        {/* Quick Wins — uses static QUICK_WINS constant */}
         <div style={{ display: 'grid', gap: 10 }}>
-          {[
-            { icon: '🚇', tip: 'Take the metro today instead of driving — saves ~2.5 kg CO₂', impact: 'High' },
-            { icon: '🌱', tip: 'Choose a vegetarian lunch today — saves ~1.5 kg CO₂', impact: 'Medium' },
-            { icon: '💡', tip: 'Set your AC to 24°C — saves ~0.3 kg CO₂ per day', impact: 'Low' },
-          ].map((t, i) => (
+          {QUICK_WINS.map((t, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
               <span style={{ fontSize: 22 }}>{t.icon}</span>
               <span style={{ flex: 1, fontSize: 13, color: 'var(--text-secondary)' }}>{t.tip}</span>

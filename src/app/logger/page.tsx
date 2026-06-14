@@ -1,12 +1,28 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { EMISSION_FACTORS, calculateEmissions, CATEGORY_LABELS } from '@/lib/emissions';
-import { saveEntry, getAllEntries, deleteEntry, getEntriesForDate, updateStreak } from '@/lib/storage';
+import { saveEntry, deleteEntry, getEntriesForDate, updateStreak, generateId } from '@/lib/storage';
 import { Category, ActivityEntry } from '@/lib/types';
 import { format } from 'date-fns';
 import { Trash2, Plus, Info } from 'lucide-react';
-import { generateId } from '@/lib/storage';
+
+// Static constant extracted outside component to avoid recreation on every render
+const CATEGORIES: { key: Category; emoji: string }[] = [
+  { key: 'transport', emoji: '🚗' },
+  { key: 'food', emoji: '🍽️' },
+  { key: 'energy', emoji: '⚡' },
+  { key: 'shopping', emoji: '🛍️' },
+  { key: 'waste', emoji: '♻️' },
+];
+
+const EMISSION_FACTOR_REFERENCE = [
+  { icon: '🚗', label: 'Car (Petrol)', factor: '0.192 kg/km' },
+  { icon: '🚇', label: 'Metro', factor: '0.041 kg/km' },
+  { icon: '🥩', label: 'Beef', factor: '60 kg/kg' },
+  { icon: '⚡', label: 'Electricity (India)', factor: '0.716 kg/kWh' },
+  { icon: '✈️', label: 'Domestic Flight', factor: '0.255 kg/km' },
+] as const;
 
 export default function LoggerPage() {
   const [category, setCategory] = useState<Category>('transport');
@@ -17,35 +33,43 @@ export default function LoggerPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const today = format(new Date(), 'yyyy-MM-dd');
-  const factors = EMISSION_FACTORS[category];
-  const subcategoryKeys = Object.keys(factors);
+  // Memoize today's date string — stable for entire session
+  const today = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
+
+  // Memoize factors object — only recalculates when category changes
+  const factors = useMemo(() => EMISSION_FACTORS[category], [category]);
+  const subcategoryKeys = useMemo(() => Object.keys(factors), [factors]);
 
   useEffect(() => {
     setSubcategory(subcategoryKeys[0] || '');
-  }, [category]);
+  }, [subcategoryKeys]);
 
   useEffect(() => {
     setTodayEntries(getEntriesForDate(today));
   }, [today]);
 
-  const selectedFactor = subcategory ? factors[subcategory] : null;
-  const previewEmissions = selectedFactor && value
-    ? calculateEmissions(category, subcategory, parseFloat(value) || 0)
-    : null;
+  // Memoize derived values — only recalculate when their inputs change
+  const selectedFactor = useMemo(() => (subcategory ? factors[subcategory] : null), [factors, subcategory]);
+  const previewEmissions = useMemo(() =>
+    selectedFactor && value
+      ? calculateEmissions(category, subcategory, parseFloat(value) || 0)
+      : null,
+  [selectedFactor, value, category, subcategory]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // useCallback prevents handler recreation on every render
+  const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subcategory || !value || parseFloat(value) <= 0) return;
     setSaving(true);
 
-    const emissions = calculateEmissions(category, subcategory, parseFloat(value));
+    const numValue = parseFloat(value);
+    const emissions = calculateEmissions(category, subcategory, numValue);
     const entry: ActivityEntry = {
       id: generateId(),
       date: today,
       category,
       subcategory,
-      value: parseFloat(value),
+      value: numValue,
       unit: selectedFactor!.unit,
       emissions,
       note: note || undefined,
@@ -54,28 +78,23 @@ export default function LoggerPage() {
     saveEntry(entry);
     updateStreak();
     setTodayEntries(getEntriesForDate(today));
-
     setValue('');
     setNote('');
     setSaving(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
-  };
+  }, [subcategory, value, category, selectedFactor, note, today]);
 
-  const handleDelete = (id: string) => {
+  const handleDelete = useCallback((id: string) => {
     deleteEntry(id);
     setTodayEntries(getEntriesForDate(today));
-  };
+  }, [today]);
 
-  const todayTotal = todayEntries.reduce((s, e) => s + e.emissions, 0);
-
-  const CATEGORIES: { key: Category; emoji: string }[] = [
-    { key: 'transport', emoji: '🚗' },
-    { key: 'food', emoji: '🍽️' },
-    { key: 'energy', emoji: '⚡' },
-    { key: 'shopping', emoji: '🛍️' },
-    { key: 'waste', emoji: '♻️' },
-  ];
+  // Memoize sum — only recalculates when entries array changes
+  const todayTotal = useMemo(
+    () => todayEntries.reduce((s, e) => s + e.emissions, 0),
+    [todayEntries]
+  );
 
   return (
     <div className="animate-in">
@@ -282,17 +301,11 @@ export default function LoggerPage() {
             )}
           </div>
 
-          {/* Past 7 days summary */}
+          {/* Emission factor reference — uses static EMISSION_FACTOR_REFERENCE constant */}
           <div className="card" style={{ marginTop: 16 }}>
             <div className="chart-title" style={{ marginBottom: 12 }}>Emission Factor Reference</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {[
-                { icon: '🚗', label: 'Car (Petrol)', factor: '0.192 kg/km' },
-                { icon: '🚇', label: 'Metro', factor: '0.041 kg/km' },
-                { icon: '🥩', label: 'Beef', factor: '60 kg/kg' },
-                { icon: '⚡', label: 'Electricity (India)', factor: '0.716 kg/kWh' },
-                { icon: '✈️', label: 'Domestic Flight', factor: '0.255 kg/km' },
-              ].map((r) => (
+              {EMISSION_FACTOR_REFERENCE.map((r) => (
                 <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>{r.icon} {r.label}</span>
                   <span style={{ color: 'var(--text-muted)', fontFamily: 'monospace' }}>{r.factor} CO₂e</span>
